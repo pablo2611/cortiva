@@ -1,0 +1,5 @@
+numpy
+opencv-python-headless>=4.8
+imageio-ffmpeg>=0.5
+# Diálogos y subtítulos automáticos. Es opcional: sin él, Cortiva funciona con imagen y sonido.
+faster-whisper>=1.1

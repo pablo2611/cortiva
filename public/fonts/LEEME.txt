@@ -1,0 +1,3 @@
+DM Sans, Plus Jakarta Sans y Montserrat se distribuyen con la SIL Open Font License 1.1 (texto en Subtitulos-LICENSE.txt).
+Subtitulos.ttf es Montserrat con otro nombre interno, para que FFmpeg use siempre esta copia.
+DM Sans: https://github.com/googlefonts/dm-fonts · Plus Jakarta Sans: https://github.com/tokotype/PlusJakartaSans · Montserrat: https://github.com/JulietaUla/Montserrat

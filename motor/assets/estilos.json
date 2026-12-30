@@ -1,0 +1,5 @@
+{
+  "clasico": {"name": "Clásico", "size": 62, "fill": "#FFFFFF", "active": null, "line": "#0F2A2E", "outline": 5, "box": null, "upper": false, "lh": 1.2},
+  "resaltado": {"name": "Resaltado", "size": 74, "fill": "#FFFFFF", "active": "#FFBD81", "line": "#0F2A2E", "outline": 7, "box": null, "upper": true, "lh": 1.2},
+  "etiqueta": {"name": "Etiqueta", "size": 56, "fill": "#17333B", "active": "#177A72", "line": "#F4FBF8", "outline": 14, "box": "#F4FBF8", "upper": false, "lh": 1.6}
+}
