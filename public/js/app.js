@@ -213,12 +213,36 @@ $('#finishEdit').onclick = async e => {
 function calm() { clearTimeout(sure); sure = null; const b = $('#finishEdit'); b.textContent = 'Terminé edición · borrar todo'; b.classList.remove('sure'); }
 
 /* ---------- Inicio ---------- */
-async function check() { status = await api('/api/status'); $('#apiStatus').className = 'status-box ' + (status.ready ? 'ok' : 'bad'); $('#apiStatus span').textContent = status.error || (status.dialogue ? 'Listo · subtítulos automáticos activos' : 'Listo · conecta la voz en «Conexiones» para tener subtítulos'); }
+async function check() {
+  status = await api('/api/status'); $('#apiStatus').className = 'status-box ' + (status.ready ? 'ok' : 'bad');
+  $('#apiStatus span').textContent = status.error || (status.dialogue ? 'Listo · subtítulos automáticos activos' : 'Listo · faltan los subtítulos');
+  $('#apiStatus button').textContent = status.ready ? 'Activar subtítulos gratis' : 'Preparar'; show('#apiStatus button', !status.dialogue || !status.ready);
+}
+/* La voz de este equipo se instala desde aquí: gratis y sin claves. */
+let installing = false;
+async function voice(begin = true) {
+  if (installing) return;
+  installing = true; if ($('#connections').open) $('#connections').close();
+  const lock = on => $$('[data-voice]').forEach(b => { b.disabled = on; });
+  try {
+    if (begin) await api('/api/voice/install', {});
+    op.open('Activando subtítulos', 'Subtítulos gratis en tu equipo', 'Preparando…'); $('#opPercent').textContent = ''; $('#operation').classList.add('endless');
+    for (;;) {
+      const v = await api('/api/voice'); lock(true);
+      if (v.status === 'error') throw Error(v.error);
+      if (v.status !== 'running') break;
+      $('#opHint').textContent = v.stage + '…'; $('#opRemaining').textContent = 'Solo se hace una vez y tarda unos minutos'; await wait(1000);
+    }
+    $('#operation').classList.remove('endless'); op.end(true, 'Los subtítulos ya se escriben solos.'); await check();
+    if (job && job.analysis?.status !== 'running') { await load(job.id); if (job.highlights.some(h => h.method === 'visual')) toast('Subtítulos activados. Pulsa «Encontrar clips» para elegirlos también por lo que se dice.'); }
+  } catch (e) { $('#operation').classList.remove('endless'); op.end(false, e.message); } finally { installing = false; lock(false); }
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-voice]')) voice(); });
 connections(async () => { try { await check(); if (job && job.analysis?.status !== 'running') await load(job.id); } catch (e) { toast(e.message); } });
 let resize;
 addEventListener('resize', () => { clearTimeout(resize); resize = setTimeout(() => editor?.settings(), 120); });
 (async () => {
-  try { await check(); }
+  try { await check(); if ((await api('/api/voice')).status === 'running') voice(false); }
   catch (e) { $('#apiStatus').className = 'status-box bad'; $('#apiStatus span').textContent = e.message; return; }
   const id = localStorage.getItem('cortiva-actual');
   if (!id) return home();

@@ -5,11 +5,13 @@
 # Cortiva
 
 **Convierte un video largo en varios reels listos para publicar.**<br>
-Gratis, en tu propio equipo y sin claves obligatorias.
+Con subtítulos automáticos, gratis, en tu propio equipo y sin claves de API.
 
 [Instalar](#instalar) · [Usar](#usar-cortiva-en-3-pasos) · [Conectar tu asistente](#conecta-tu-asistente-mcp) · [Conectar tus claves](#conecta-tus-propias-claves-opcional) · [Problemas](#si-algo-no-funciona)
 
-<img src="docs/antes-despues.png" width="860" alt="Un video horizontal convertido en dos momentos verticales con subtítulos">
+<img src="docs/demo.webp" width="860" alt="A la izquierda, el video original con la zona que elige la cámara; a la derecha, el reel vertical con subtítulos">
+
+<sub>Resultado real de Cortiva: la cámara cambia a quien habla y los subtítulos se escriben solos. Escena de <a href="https://mango.blender.org">Tears of Steel</a>, (CC) Blender Foundation.</sub>
 
 </div>
 
@@ -17,7 +19,7 @@ Gratis, en tu propio equipo y sin claves obligatorias.
 
 - **Encuentra los mejores momentos.** Escucha el video y propone clips que empiezan y acaban en frase completa.
 - **Lo pasa a vertical.** La cámara sigue a quien habla y cambia en cada corte de plano.
-- **Escribe los subtítulos.** Palabra por palabra, editables y con tres estilos.
+- **Escribe los subtítulos.** En tu equipo, gratis y sin API. Palabra por palabra, editables y con tres estilos.
 - **Te deja decidir.** Recortas en la línea de tiempo, corriges el texto y ves el resultado antes de crearlo.
 - **Se conecta a lo tuyo.** Funciona con tu asistente por MCP y, si quieres, con tus propias claves.
 
@@ -48,7 +50,14 @@ npm start
 
 Abre http://localhost:3000 en el navegador.
 
-> La primera vez que escuche un video descargará los modelos de voz, unos 600 MB. Después funciona sin Internet.
+### Subtítulos gratis, sin API
+
+Los subtítulos se escriben en tu propio equipo: no necesitas cuenta, clave ni pagar nada.
+
+- Con `iniciar.bat` o los pasos de arriba ya quedan instalados.
+- Si no lo están, pulsa **Activar subtítulos gratis** en Cortiva y espera unos minutos. Solo se hace una vez.
+
+La primera vez se descargan los modelos de voz, unos 600 MB. Después funcionan sin Internet.
 
 ## Usar Cortiva en 3 pasos
 
@@ -144,7 +153,7 @@ El uso de esos servicios lo cobra cada proveedor en tu cuenta. **Ollama** es gra
 |---|---|
 | «Falta Node.js» o «Falta Python» | Instálalos con los enlaces de arriba. En Windows, marca **Add Python to PATH** |
 | El puerto 3000 está ocupado | Arranca con otro. En PowerShell: `$env:PORT=3001; npm start`. En macOS o Linux: `PORT=3001 npm start` |
-| No hay subtítulos | Ejecuta `python -m pip install faster-whisper` o conecta un servicio de voz |
+| No hay subtítulos | Pulsa **Activar subtítulos gratis** en Cortiva. No necesitas ninguna clave |
 | La búsqueda va lenta | Escuchar es lo que más tarda. Conecta el portátil a la corriente o usa un servicio de voz |
 | El asistente no ve Cortiva | Revisa que la ruta a `mcp.js` sea la completa y reinicia el asistente |
 
@@ -170,5 +179,7 @@ npm test
 ## Licencia
 
 [MIT](LICENSE): puedes usar, cambiar y compartir Cortiva gratis, también en proyectos comerciales. Solo conserva el aviso de licencia.
+
+Las imágenes de esta guía muestran escenas de [Tears of Steel](https://mango.blender.org), (CC) Blender Foundation | mango.blender.org, con licencia [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/deed.es). Están recortadas y subtituladas con Cortiva.
 
 El detector de rostros es [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (MIT). Las tipografías usan la licencia SIL OFL 1.1.

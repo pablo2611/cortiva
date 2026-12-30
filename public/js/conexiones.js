@@ -3,13 +3,14 @@ import { $, $$, api, esc, toast } from './util.js';
 const box = $('#connections');
 let data = null, changed = false, after = () => {};
 const WORDS = {
-  voice: { title: 'Escuchar y subtitular', off: d => d.localVoice ? 'Ahora se hace en este equipo, gratis y sin enviar nada. Conecta un servicio si quieres que vaya más rápido.' : 'Falta la voz. Conecta un servicio o instala el módulo local para tener subtítulos.', sends: 'Se enviará el audio de los tramos que se escuchen.' },
+  voice: { title: 'Escuchar y subtitular', off: d => d.localVoice ? 'Ahora se hace en este equipo, gratis y sin enviar nada. Conecta un servicio si quieres que vaya más rápido.' : 'La opción gratis funciona en este equipo, sin claves. O conecta un servicio, si prefieres.', sends: 'Se enviará el audio de los tramos que se escuchen.' },
   text: { title: 'Títulos con IA', off: () => 'Ahora los títulos son frases del propio video. Conecta un modelo para que los escriba.', sends: 'Se enviará la transcripción de los clips, nunca el video.' },
 };
 function card(kind) {
   const w = WORDS[kind], c = data[kind], list = data.providers[kind], cur = c?.provider || Object.keys(list)[0];
   return `<form class="link-card" data-kind="${kind}"><div class="link-head"><h4>${w.title}</h4><span class="chip ${c || kind === 'voice' && data.localVoice ? 'on' : ''}">${c ? esc(list[c.provider]?.name || c.provider) : kind === 'voice' && data.localVoice ? 'En este equipo' : 'Sin conectar'}</span></div>
     <p class="tip">${c ? `Conectado con ${esc(c.model)}.` : w.off(data)}</p>
+    ${kind === 'voice' && !c && !data.localVoice ? '<div><button type="button" class="primary-btn" data-voice>Activar subtítulos gratis</button></div>' : ''}
     <div class="link-fields"><label class="field">Servicio<select name="provider">${Object.entries(list).map(([k, p]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
       <label class="field" data-url>Dirección<input name="url" type="url" placeholder="https://mi-servicio.com/v1" spellcheck="false"></label>
       <label class="field" data-key><span>Tu clave <a target="_blank" rel="noopener noreferrer">Conseguir una</a></span><input name="key" type="password" autocomplete="off" spellcheck="false"></label>

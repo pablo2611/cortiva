@@ -18,14 +18,46 @@ const fail = (message, status = 400) => Object.assign(Error(message), { status }
 const save = j => { const { folder, source, ...data } = j; fs.writeFileSync(path.join(folder, 'job.json'), JSON.stringify(data)); };
 
 /* ---------- Motor en Python ---------- */
+const VENV = path.join(ROOT, '.venv'), VENV_PY = path.join(VENV, process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
 function findPython() {
-  const venv = path.join(ROOT, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+  const venv = VENV_PY;
   const options = [process.env.CORTIVA_PYTHON, fs.existsSync(venv) && venv, 'python', 'python3', 'py'].filter(Boolean);
   for (const bin of options) {
     const r = spawnSync(bin, ['-c', 'import cv2,numpy,imageio_ffmpeg,importlib.util as u;print("listo",bool(u.find_spec("faster_whisper")))'], { encoding: 'utf8', windowsHide: true });
-    if (r.stdout?.startsWith('listo')) return Object.assign(engine, { python: bin, dialogue: r.stdout.includes('True') });
+    if (r.stdout?.startsWith('listo')) return Object.assign(engine, { python: bin, dialogue: r.stdout.includes('True'), error: null });
   }
-  engine.error = 'Falta preparar Python. Ejecuta iniciar.bat, o: python -m pip install -r requirements.txt';
+  engine.error = 'Falta preparar Cortiva. Pulsa «Preparar» o ejecuta iniciar.bat.';
+}
+/** Instala la voz de este equipo: gratis, sin claves y en una carpeta propia para no tocar el Python del sistema. */
+const setup = { status: 'idle', stage: null, error: null };
+const command = (bin, args) => new Promise((ok, no) => {
+  const p = spawn(bin, args, { cwd: ROOT, windowsHide: true, env: { ...process.env, PYTHONUTF8: '1' } });
+  let log = '';
+  p.stdout.resume(); p.stderr.setEncoding('utf8').on('data', t => { log = (log + t).slice(-2000); });
+  p.on('error', no); p.on('close', code => code === 0 ? ok() : no(Error(log.trim().split('\n').filter(l => /error/i.test(l)).pop()?.slice(0, 300) || 'La instalación no terminó.')));
+});
+async function install() {
+  if (setup.status === 'running') return;
+  Object.assign(setup, { status: 'running', stage: 'Preparando la instalación', error: null });
+  try {
+    if (!engine.dialogue) {
+      let bin = process.env.CORTIVA_PYTHON;
+      if (!bin) {
+        const base = ['python', 'python3', 'py'].find(b => spawnSync(b, ['-c', 'import sys;print(sys.version_info>=(3,10))'], { encoding: 'utf8', windowsHide: true }).stdout?.includes('True'));
+        if (!base) throw Error('Falta Python 3.10 o superior. Instálalo desde python.org y vuelve a intentarlo.');
+        if (!fs.existsSync(VENV_PY)) await command(base, ['-m', 'venv', VENV]);
+        bin = VENV_PY;
+      }
+      setup.stage = 'Instalando la voz de este equipo';
+      await command(bin, ['-m', 'pip', 'install', '-q', '--disable-pip-version-check', '-r', 'requirements.txt']);
+      if (bin === VENV_PY) fs.writeFileSync(path.join(VENV, 'listo'), 'ok');
+      findPython();
+      if (!engine.dialogue) throw Error('La voz se instaló, pero no se pudo abrir. Reinicia Cortiva.');
+    }
+    setup.stage = 'Descargando los modelos de voz, unos 600 MB';
+    await python('speech.py', {}, { action: 'prepare' });
+    Object.assign(setup, { status: 'done', stage: null });
+  } catch (e) { Object.assign(setup, { status: 'error', error: e.message }); }
 }
 /** Mata también al FFmpeg que lanzó Python: en Windows no muere con su padre. */
 function killTree(p, now = false) {
@@ -131,7 +163,7 @@ const focus = (j, r, o) => cached(j, `focus-${r.start}-${r.length}.json`, async 
 });
 const captions = (j, r, o, fine = true) => {
   const voice = links.voice;
-  if (!hears()) throw fail('Para los subtítulos automáticos conecta un servicio de voz en «Conexiones» o instala el módulo local: python -m pip install faster-whisper');
+  if (!hears()) throw fail('Faltan los subtítulos: pulsa «Activar subtítulos gratis» en Cortiva.');
   if (voice) fine = true; // un servicio externo da el texto bueno a la primera
   const from = voice ? 'voz' + crypto.createHash('sha1').update(voice.url + voice.model).digest('hex').slice(0, 8) : fine ? 'fine' : 'draft';
   const audio = path.join(j.folder, 'audio.pcm');
@@ -202,6 +234,9 @@ app.use(express.static(path.join(ROOT, 'public'), { setHeaders: (res, f) => res.
 const on = (method, url, handler, ...before) => app[method](url, ...before, async (req, res, next) => { try { const r = await handler(req, res); if (r !== undefined) res.json(r); } catch (e) { next(e); } });
 
 on('get', '/api/status', () => ({ ready: !!engine.python, dialogue: hears(), localVoice: engine.dialogue, encoder: engine.encoder, error: engine.error, styles: STYLES, sizes: SIZES }));
+on('get', '/api/voice', () => setup);
+on('post', '/api/voice/install', () => { install(); return setup; });
+
 /* Conexiones: cada persona usa su propia clave */
 const linked = v => ({ ...v, localVoice: engine.dialogue, mcp: { command: 'node', script: path.join(ROOT, 'mcp.js').replaceAll('\\', '/'), port: Number(process.env.PORT) || 3000 } });
 on('get', '/api/connections', () => linked(links.view()));
@@ -340,6 +375,6 @@ app.listen(port, process.env.HOST || '127.0.0.1', e => {
   if (e) { console.error(e.code === 'EADDRINUSE' ? `El puerto ${port} está ocupado. Prueba con otro: PORT=3001` : e.message); process.exit(1); }
   console.log(`Cortiva listo en http://localhost:${port}`);
   if (engine.error) console.log(engine.error);
-  else if (!hears()) console.log('Sin voz: conecta un servicio en «Conexiones» o instala el módulo local con: python -m pip install faster-whisper');
+  else if (!hears()) console.log('Para tener subtítulos, pulsa «Activar subtítulos gratis» en la aplicación.');
   if (process.argv.includes('--open') && !process.env.CORTIVA_NO_OPEN) spawn(process.platform === 'win32' ? 'explorer' : process.platform === 'darwin' ? 'open' : 'xdg-open', [`http://localhost:${port}`], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
 });

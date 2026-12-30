@@ -14,7 +14,8 @@ import numpy as np  # noqa: E402
 from common import ASSETS, popen, probe, say, start  # noqa: E402
 
 MODEL = os.path.join(ASSETS, "face_detector.onnx")
-FPS = 4  # muestras por segundo para caras
+FPS = 8  # muestras por segundo para caras: con 4 se pierde el movimiento de la boca
+SOUND = 4  # medidas de volumen por segundo
 
 
 class Faces:
@@ -77,8 +78,8 @@ def _speaker(shot, tracks, loud):
     for k, tr in enumerate(tracks):
         for i, f in tr["at"].items():
             area[k, i], motion[k, i] = f[2] ** 2, f[3]
-    kernel = np.ones(5) / 5
-    motion = np.array([np.convolve(m, kernel, "same")[:n] if n >= 5 else np.full(n, m.mean()) for m in motion])
+    span = int(FPS * 1.6) | 1
+    motion = np.array([np.convolve(m, np.ones(span) / span, "same") if n >= span else np.full(n, m.mean()) for m in motion])
     present = area.sum(1) / max(1e-9, area.sum(1).max())
     motion[present < 0.12] = 0
     pick = np.zeros(n, int)
@@ -87,7 +88,7 @@ def _speaker(shot, tracks, loud):
         order = np.argsort(-motion[:, i])
         top = int(order[0])
         second = motion[order[1], i] if len(order) > 1 else 0
-        if loud(shot[i][0]) and motion[top, i] > 0.012 and motion[top, i] > second * 1.6:
+        if loud(shot[i][0]) and motion[top, i] > 0.008 and motion[top, i] > second * 1.6:
             current = top
         elif i not in tracks[current]["at"] and area[:, i].any() and not any(j in tracks[current]["at"] for j in range(i, min(n, i + FPS * 2))):
             current = int(np.argmax(area[:, i]))
@@ -149,7 +150,7 @@ def camera(samples, cuts, duration, loud=lambda t: True):
 
 
 def watch(source, info, a, length):
-    """Recorre solo el tramo pedido: cuatro muestras por segundo, cortes de plano y nivel de audio."""
+    """Recorre solo el tramo pedido: ocho muestras por segundo, cortes de plano y nivel de audio."""
     k = min(1, 640 / max(info["width"], info["height"]))
     w, h = (max(2, round(v * k / 2) * 2) for v in (info["width"], info["height"]))
     # round=up: cada muestra es el fotograma de ese instante, nunca uno posterior a un corte.
@@ -191,7 +192,7 @@ def main(d):
     length = min(float(d["length"]), info["duration"] - a)
     samples, cuts, sound = watch(d["source"], info, a, length)
     floor = np.percentile(sound, 20) + 6 if sound else 0
-    loud = lambda t: bool(sound) and sound[min(len(sound) - 1, int(t * FPS))] > floor
+    loud = lambda t: bool(sound) and sound[min(len(sound) - 1, int(t * SOUND))] > floor
     keys = camera(samples, cuts, length, loud)
     say(progress=100, keys=keys, cuts=len(cuts), faces=round(sum(1 for s in samples if s[1]) / len(samples), 2))
 

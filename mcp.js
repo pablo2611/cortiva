@@ -93,7 +93,7 @@ async function progress(id, video) {
 async function create({ video, inicio, fin, titulo, formato = 'vertical', subtitulos = 'resaltado', seguir = true }) {
   const j = await get(video), [aspect, resolution] = FORMATS[formato], { dialogue } = await api('/api/status'), cap = subtitulos !== 'no' && j.audio && dialogue;
   const { id } = await api(`/api/jobs/${video}/export-start`, { start: inicio, length: fin - inicio, title: titulo, aspect, resolution, follow: seguir, captions: cap ? { style: subtitulos } : null });
-  return await progress(id) + (subtitulos !== 'no' && !cap ? `\nSin subtítulos: ${j.audio ? 'falta conectar la voz en «Conexiones» o instalar faster-whisper' : 'el video no tiene audio'}.` : '');
+  return await progress(id) + (subtitulos !== 'no' && !cap ? `\nSin subtítulos: ${j.audio ? 'falta activarlos en Cortiva con el botón «Activar subtítulos gratis»' : 'el video no tiene audio'}.` : '');
 }
 async function keep({ video, carpeta, clips }) {
   const to = path.resolve(carpeta.replace(/^~(?=[\\/]|$)/, os.homedir()));

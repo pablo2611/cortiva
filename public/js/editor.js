@@ -113,7 +113,7 @@ export class Editor {
     q('#zoom').value = s.zoom; q('#zoomOut').textContent = s.zoom.toFixed(2) + '×'; q('#fade').checked = s.fade; q('#enhance').checked = s.enhance; q('#capSize').value = s.capSize; q('#capY').value = s.capY;
     q('#capOn').checked = s.cap && !!this.voice; q('#capOn').disabled = !this.voice; q('#capBody').classList.toggle('hidden', !s.cap || !this.voice);
     q('#capTip').classList.toggle('hidden', !!this.voice);
-    if (!this.voice) q('#capTip').textContent = this.job.audio ? 'Para activarlos, conecta un servicio de voz en «Conexiones» o instala el módulo local con «python -m pip install faster-whisper» y reinicia Cortiva.' : 'Este video no tiene audio.';
+    if (!this.voice) q('#capTip').innerHTML = this.job.audio ? '<span>Se escriben solos en tu equipo, gratis y sin claves. Solo hay que instalarlos una vez.</span><button type="button" class="primary-btn" data-voice>Activar subtítulos gratis</button>' : 'Este video no tiene audio.';
     this.tip();
     const ratio = RATIO[s.aspect] || this.job.width / this.job.height, box = q('.stage'), w = Math.min(box.clientWidth, 500 * ratio);
     Object.assign(this.frameEl.style, { width: w + 'px', height: w / ratio + 'px' });

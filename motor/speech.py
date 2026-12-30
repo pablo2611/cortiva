@@ -110,6 +110,7 @@ def load(name, link=None):
     try:
         m = WhisperModel(name, local_files_only=True, **opts)
     except Exception:
+        say(stage="Descargando la voz por primera vez")
         m = WhisperModel(name, **opts)
     return BatchedInferencePipeline(m)
 
@@ -255,5 +256,12 @@ def test(d):
     say(ok=True)
 
 
+def prepare(_):
+    """Descarga los modelos para que el primer video no tenga que esperar."""
+    load("base")
+    load("small")
+    say(ok=True)
+
+
 if __name__ == "__main__":
-    start(test if sys.argv[1:] == ["test"] else main)
+    start({"test": test, "prepare": prepare}.get("".join(sys.argv[1:]), main))

@@ -65,6 +65,7 @@ test('rechaza archivos falsos, tramos imposibles y accesos ajenos', async () => 
   const bad = path.join(DATA, '..', 'cortiva-falso.mp4'); fs.writeFileSync(bad, 'no soy un video');
   assert.match((await upload(bad)).error, /No se pudo abrir/); assert.equal(fs.readdirSync(DATA).length, 1);
   assert.equal((await call('/api/uploads/start', { name: 'x.exe', size: 5 })).status, 400);
+  assert.equal((await fetch(`${URL_}/api/voice/install`, { method: 'POST', headers: { Origin: 'https://otra.web' } })).status, 403); assert.equal((await fetch(`${URL_}/api/voice`).then(r => r.json())).status, 'idle');
   for (const r of [{ start: -1, length: 20 }, { start: 35, length: 20 }, { start: 0, length: 5 }]) assert.equal((await call(`/api/jobs/${id}/export-start`, r)).status, 400);
   assert.notEqual((await fetch(`${URL_}/api/watch/${id}/..%2F..%2Fjob.json`)).status, 200);
   assert.equal((await fetch(`${URL_}/api/jobs/${id}`, { method: 'DELETE', headers: { Origin: 'https://otra.web' } })).status, 403);
