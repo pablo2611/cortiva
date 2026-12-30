@@ -2,6 +2,7 @@
   "name": "cortiva",
   "version": "2.1.0",
   "description": "Convierte videos largos en reels verticales, en tu propio equipo.",
+  "license": "MIT",
   "private": true,
   "main": "server.js",
   "scripts": {

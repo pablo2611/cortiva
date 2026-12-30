@@ -167,4 +167,8 @@ El uso de esos servicios lo cobra cada proveedor en tu cuenta. **Ollama** es gra
 npm test
 ```
 
+## Licencia
+
+[MIT](LICENSE): puedes usar, cambiar y compartir Cortiva gratis, también en proyectos comerciales. Solo conserva el aviso de licencia.
+
 El detector de rostros es [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (MIT). Las tipografías usan la licencia SIL OFL 1.1.
