@@ -1,5 +1,6 @@
 import { $, $$, api, esc, lasting, left, reveal, size, thumb, time, toast, wait } from './util.js';
 import { Editor } from './editor.js';
+import { connections } from './conexiones.js';
 
 let status = { styles: {}, sizes: {} }, job = null, map = null, editor = null, file = null, picked = new Set(), chosenClip = null, cancelling = null;
 const show = (el, on = true) => $(el).classList.toggle('hidden', !on);
@@ -133,7 +134,7 @@ function found(fresh) {
   show('#editor'); editor = new Editor($('#editor'), { job, map, status, onCreate: create });
   editor.onOpen = i => $$('.card').forEach((c, n) => { c.classList.toggle('active', n === i); $('.card-main', c)?.setAttribute('aria-current', n === i); });
   editor.open(0);
-  if (fresh) toast(`${job.highlights.length} reels listos para revisar.`);
+  if (fresh) toast(job.analysis?.note || `${job.highlights.length} reels listos para revisar.`);
 }
 function cards() {
   const list = job.highlights;
@@ -212,10 +213,12 @@ $('#finishEdit').onclick = async e => {
 function calm() { clearTimeout(sure); sure = null; const b = $('#finishEdit'); b.textContent = 'Terminé edición · borrar todo'; b.classList.remove('sure'); }
 
 /* ---------- Inicio ---------- */
+async function check() { status = await api('/api/status'); $('#apiStatus').className = 'status-box ' + (status.ready ? 'ok' : 'bad'); $('#apiStatus span').textContent = status.error || (status.dialogue ? 'Listo · subtítulos automáticos activos' : 'Listo · conecta la voz en «Conexiones» para tener subtítulos'); }
+connections(async () => { try { await check(); if (job && job.analysis?.status !== 'running') await load(job.id); } catch (e) { toast(e.message); } });
 let resize;
 addEventListener('resize', () => { clearTimeout(resize); resize = setTimeout(() => editor?.settings(), 120); });
 (async () => {
-  try { status = await api('/api/status'); $('#apiStatus').className = 'status-box ' + (status.ready ? 'ok' : 'bad'); $('#apiStatus span').textContent = status.error || (status.dialogue ? 'Listo · subtítulos automáticos activos' : 'Listo para subir videos'); }
+  try { await check(); }
   catch (e) { $('#apiStatus').className = 'status-box bad'; $('#apiStatus span').textContent = e.message; return; }
   const id = localStorage.getItem('cortiva-actual');
   if (!id) return home();

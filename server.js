@@ -10,6 +10,7 @@ const STYLES = JSON.parse(fs.readFileSync(path.join(ROOT, 'motor/assets/estilos.
 const jobs = new Map(), uploads = new Map(), tasks = new Map(), analyses = new Map();
 const engine = { python: null, dialogue: false, encoder: null, error: null };
 fs.mkdirSync(DATA, { recursive: true });
+const links = require('./conexiones')(DATA), hears = () => engine.dialogue || !!links.voice;
 
 const newId = () => crypto.randomBytes(8).toString('hex');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -71,7 +72,7 @@ function downloads(j) {
 function view(j) {
   const a = analyses.get(j.id);
   return { id: j.id, title: j.title, duration: j.duration, width: j.width, height: j.height, audio: j.audio, language: j.lang || null, highlights: j.highlights, createdAt: j.createdAt,
-    hasMap: !!j.map, analysis: a ? { status: a.status, stage: a.stage, progress: a.progress, etaSeconds: a.eta, method: a.method, error: a.error } : null, downloads: downloads(j) };
+    hasMap: !!j.map, analysis: a ? { status: a.status, stage: a.stage, progress: a.progress, etaSeconds: a.eta, method: a.method, error: a.error, note: a.note } : null, downloads: downloads(j) };
 }
 function job(req) {
   const j = jobs.get(req.params.id);
@@ -92,17 +93,22 @@ function analyse(j, count, targetDuration) {
   analyses.set(j.id, a);
   (async () => {
     try {
-      const cloud = !!process.env.NVIDIA_API_KEY && !engine.dialogue;
-      const r = await python('highlights.py', { source: j.source, folder: j.folder, count, targetDuration, dialogue: engine.dialogue }, { owner: a, on: e => {
+      const r = await python('highlights.py', { source: j.source, folder: j.folder, count, targetDuration, dialogue: hears(), local: engine.dialogue, voice: links.voice }, { owner: a, on: e => {
         if (e.map) { j.map = e.map; save(j); }
         if (e.stage) a.stage = e.stage;
-        a.progress = Math.max(a.progress, Math.min(99, Math.round((e.progress || 0) * (cloud ? 0.6 : 1))));
+        a.progress = Math.max(a.progress, Math.min(links.text ? 95 : 99, Math.round(e.progress || 0)));
         const spent = (Date.now() - a.began) / 1000;
         a.eta = a.progress > 9 ? Math.ceil(spent * (100 - a.progress) / a.progress) : null;
       } });
       if (!r?.clips?.length) throw Error('No encontramos fragmentos válidos en este video.');
       let clips = r.clips;
-      if (cloud && r.audio) try { clips = await require('./nvidia').refine(j, r, a, python); } catch (e) { console.error('NVIDIA:', e.message); }
+      if (r.note) a.note = `Tu servicio de voz falló (${r.note}). Se usó ${engine.dialogue ? 'el módulo de este equipo' : 'solo imagen y sonido'}.`;
+      if (links.text && clips.some(c => c.text)) {
+        a.stage = 'Escribiendo los títulos';
+        try { clips = await links.improve(clips); } catch (e) { a.note = `Los títulos son los automáticos: ${e.message}`; }
+        if (a.cancelled || !jobs.has(j.id)) throw fail('Cancelado');
+      }
+      clips = clips.map(({ text, ...c }) => c);
       j.highlights = clips; j.lang = r.lang || null;
       a.method = clips.some(c => c.method === 'dialogue') ? 'dialogue' : 'visual';
       save(j);
@@ -124,10 +130,13 @@ const focus = (j, r, o) => cached(j, `focus-${r.start}-${r.length}.json`, async 
   return { keys, faces, cuts };
 });
 const captions = (j, r, o, fine = true) => {
-  if (!engine.dialogue) throw fail('Los subtítulos automáticos necesitan el módulo de voz: python -m pip install faster-whisper');
+  const voice = links.voice;
+  if (!hears()) throw fail('Para los subtítulos automáticos conecta un servicio de voz en «Conexiones» o instala el módulo local: python -m pip install faster-whisper');
+  if (voice) fine = true; // un servicio externo da el texto bueno a la primera
+  const from = voice ? 'voz' + crypto.createHash('sha1').update(voice.url + voice.model).digest('hex').slice(0, 8) : fine ? 'fine' : 'draft';
   const audio = path.join(j.folder, 'audio.pcm');
   if (!j.audio || !fs.existsSync(audio)) throw fail('Este video no tiene audio para subtitular.');
-  return cached(j, `captions-${fine ? 'fine' : 'draft'}-${r.start}-${r.length}.json`, async () => ({ fine, pages: (await python('speech.py', { audio, ...r, lang: j.lang, model: fine ? 'small' : 'base' }, o)).pages }));
+  return cached(j, `captions-${from}-${r.start}-${r.length}.json`, async () => ({ fine, pages: (await python('speech.py', { audio, ...r, lang: j.lang, voice, model: fine ? 'small' : 'base' }, o)).pages }));
 };
 
 /* ---------- Creación de clips ---------- */
@@ -192,7 +201,15 @@ app.use(express.json({ limit: '3mb' }));
 app.use(express.static(path.join(ROOT, 'public'), { setHeaders: (res, f) => res.setHeader('Cache-Control', /\.(ttf|woff2)$/.test(f) ? 'max-age=604800' : 'no-cache') }));
 const on = (method, url, handler, ...before) => app[method](url, ...before, async (req, res, next) => { try { const r = await handler(req, res); if (r !== undefined) res.json(r); } catch (e) { next(e); } });
 
-on('get', '/api/status', () => ({ ready: !!engine.python, dialogue: engine.dialogue, encoder: engine.encoder, error: engine.error, styles: STYLES, sizes: SIZES }));
+on('get', '/api/status', () => ({ ready: !!engine.python, dialogue: hears(), localVoice: engine.dialogue, encoder: engine.encoder, error: engine.error, styles: STYLES, sizes: SIZES }));
+/* Conexiones: cada persona usa su propia clave */
+const linked = v => ({ ...v, localVoice: engine.dialogue, mcp: { command: 'node', script: path.join(ROOT, 'mcp.js').replaceAll('\\', '/'), port: Number(process.env.PORT) || 3000 } });
+on('get', '/api/connections', () => linked(links.view()));
+on('post', '/api/connections/notes', req => linked(links.notes(req.body?.notes)));
+on('post', '/api/connections/:kind/models', req => links.models(req.params.kind, req.body || {}));
+on('post', '/api/connections/:kind', async req => linked(await links.connect(req.params.kind, req.body || {}, voice => python('speech.py', { voice }, { action: 'test' }))));
+on('delete', '/api/connections/:kind', req => linked(links.forget(req.params.kind)));
+
 on('post', '/api/uploads/start', req => {
   const { name, size } = req.body || {}, ext = path.extname(String(name || '')).toLowerCase();
   if (!engine.python) throw fail(engine.error || 'Cortiva se está preparando. Inténtalo en unos segundos.', 503);
@@ -323,6 +340,6 @@ app.listen(port, process.env.HOST || '127.0.0.1', e => {
   if (e) { console.error(e.code === 'EADDRINUSE' ? `El puerto ${port} está ocupado. Prueba con otro: PORT=3001` : e.message); process.exit(1); }
   console.log(`Cortiva listo en http://localhost:${port}`);
   if (engine.error) console.log(engine.error);
-  else if (!engine.dialogue) console.log('Sin módulo de voz: no habrá subtítulos automáticos. Para activarlos: python -m pip install faster-whisper');
+  else if (!hears()) console.log('Sin voz: conecta un servicio en «Conexiones» o instala el módulo local con: python -m pip install faster-whisper');
   if (process.argv.includes('--open') && !process.env.CORTIVA_NO_OPEN) spawn(process.platform === 'win32' ? 'explorer' : process.platform === 'darwin' ? 'open' : 'xdg-open', [`http://localhost:${port}`], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
 });

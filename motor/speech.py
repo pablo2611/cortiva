@@ -1,7 +1,14 @@
-"""Transcripción local con faster-whisper. Es opcional: sin él, Cortiva funciona sin subtítulos automáticos."""
+"""Transcripción: en este equipo con faster-whisper, o con el servicio que conecte cada persona. Las dos son opcionales."""
+import difflib
+import io
+import json
 import os
 import re
+import sys
+import time
 import unicodedata
+import uuid
+import wave
 
 import numpy as np
 
@@ -14,7 +21,89 @@ def pcm(path, a, b):
     return np.fromfile(path, "<i2", max(0, j - i), offset=i * 2).astype(np.float32) / 32768
 
 
-def load(name):
+LANGS = dict(spanish="es", english="en", portuguese="pt", french="fr", italian="it", german="de", catalan="ca", galician="gl",
+             basque="eu", dutch="nl", polish="pl", russian="ru", turkish="tr", arabic="ar", hindi="hi", japanese="ja", korean="ko", chinese="zh")
+
+
+class Remote:
+    """Servicio de transcripción compatible con OpenAI, con la clave de quien usa Cortiva."""
+
+    def __init__(self, link):
+        self.link = link
+
+    def hear(self, sound, lang=None):
+        """Palabras [(inicio, fin, texto)] dentro del sonido, y el idioma."""
+        import ssl
+        import urllib.error
+        import urllib.request
+        out = io.BytesIO()
+        with wave.open(out, "wb") as f:
+            f.setnchannels(1)
+            f.setsampwidth(2)
+            f.setframerate(RATE)
+            f.writeframes((np.clip(sound, -1, 1) * 32767).astype("<i2").tobytes())
+        mark, body = uuid.uuid4().hex, b""
+        fields = [("model", self.link["model"]), ("response_format", "verbose_json"), ("timestamp_granularities[]", "word"), ("timestamp_granularities[]", "segment")]
+        for k, v in fields + ([("language", lang)] if lang else []):
+            body += f'--{mark}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+        body += f'--{mark}\r\nContent-Disposition: form-data; name="file"; filename="audio.wav"\r\nContent-Type: audio/wav\r\n\r\n'.encode() + out.getvalue() + f"\r\n--{mark}--\r\n".encode()
+        head = {"Content-Type": f"multipart/form-data; boundary={mark}", "User-Agent": "Cortiva/2"}
+        if self.link.get("key"):
+            head["Authorization"] = "Bearer " + self.link["key"]
+        try:
+            import certifi
+            safe = ssl.create_default_context(cafile=certifi.where())
+        except ImportError:
+            safe = ssl.create_default_context()
+        for tries in range(3):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(self.link["url"] + "/audio/transcriptions", body, head), timeout=180, context=safe) as r:
+                    return self.read(json.loads(r.read()))
+            except urllib.error.HTTPError as e:
+                if e.code in (429, 500, 502, 503) and tries < 2:
+                    time.sleep(min(20, float(e.headers.get("Retry-After") or 0) if re.fullmatch(r"[\d.]+", e.headers.get("Retry-After") or "") else 2 * (tries + 1)))
+                    continue
+                why = {401: "la clave no es válida", 403: "tu clave no tiene permiso", 404: "no existe ese modelo o esa dirección", 413: "el audio es demasiado grande para el servicio",
+                       429: "llegaste al límite de tu cuenta"}.get(e.code, f"respondió con un error {e.code}")
+                raise RuntimeError("Servicio de voz: " + why) from None
+            except (urllib.error.URLError, TimeoutError, ConnectionError):
+                raise RuntimeError("Servicio de voz: no se pudo conectar") from None
+            except ValueError:
+                raise RuntimeError("Servicio de voz: no respondió como se esperaba") from None
+
+    @staticmethod
+    def read(d):
+        said = d.get("segments") or []
+        found = [(float(w["start"]), float(w["end"]), str(w["word"]).strip()) for w in d.get("words") or [x for s in said for x in s.get("words") or []] if str(w.get("word", "")).strip()]
+        if not found:  # sin tiempos por palabra: se reparten dentro de cada frase
+            for s in said:
+                parts = str(s.get("text", "")).split()
+                size, at = sum(len(p) + 1 for p in parts), float(s["start"])
+                for p in parts:
+                    end = at + (float(s["end"]) - float(s["start"])) * (len(p) + 1) / size
+                    found.append((at, end, p))
+                    at = end
+        if not found and str(d.get("text", "")).strip():
+            raise RuntimeError("Servicio de voz: este modelo no indica cuándo se dice cada palabra. Usa uno de la familia Whisper")
+        lang = str(d.get("language") or "").lower()
+        return punctuate(found, d.get("text") or " ".join(str(s.get("text", "")) for s in said)), LANGS.get(lang, lang if len(lang) == 2 else None)
+
+
+def punctuate(found, text):
+    """Algunos servicios dan las palabras sueltas sin signos: se recuperan del texto completo."""
+    norm = lambda t: re.sub(r"\W", "", t.lower())
+    full = [t for t in text.split() if norm(t)]
+    a, b = [norm(w[2]) for w in found], [norm(t) for t in full]
+    out = list(found)
+    for i, j, n in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+        for k in range(n):
+            out[i + k] = (*found[i + k][:2], full[j + k])
+    return out
+
+
+def load(name, link=None):
+    if link:
+        return Remote(link)
     from faster_whisper import BatchedInferencePipeline, WhisperModel
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     opts = dict(device="cpu", compute_type="int8", cpu_threads=max(2, min(6, (os.cpu_count() or 4) // 3)))
@@ -39,6 +128,9 @@ def words(engine, audio, a, b, lang=None):
     sound = pcm(audio, a, b)
     if len(sound) < RATE // 4 or float(np.abs(sound).max()) < 0.003:
         return [], lang
+    if isinstance(engine, Remote):
+        found, heard = engine.hear(sound, lang)
+        return tidy([(a + s, a + e, t) for s, e, t in found]), lang or heard
     segments, info = engine.transcribe(sound, batch_size=4, beam_size=1, language=lang, word_timestamps=True)
     out = []
     for s in segments:
@@ -58,13 +150,22 @@ def many(engine, audio, ranges, lang=None, on=None):
     sound, found = np.concatenate(parts), [[] for _ in ranges]
     if float(np.abs(sound).max()) < 0.003:
         return found, lang
+
+    def place(s, e, t):
+        i = max((i for i, c in enumerate(clips) if c["start"] <= s + 0.05), default=0)
+        move = ranges[i][0] - clips[i]["start"]
+        if t and s < clips[i]["end"]:
+            found[i].append((s + move, min(e, clips[i]["end"]) + move, t))
+
+    if isinstance(engine, Remote):
+        got, heard = engine.hear(sound, lang)
+        for w in got:
+            place(*w)
+        return [tidy(f) for f in found], lang or heard
     segments, info = engine.transcribe(sound, batch_size=4, beam_size=1, language=lang, word_timestamps=True, vad_filter=False, clip_timestamps=clips)
     for s in segments:
         for w in s.words or []:
-            i = max((i for i, c in enumerate(clips) if c["start"] <= float(w.start) + 0.05), default=0)
-            move = ranges[i][0] - clips[i]["start"]
-            if w.word.strip() and float(w.start) < clips[i]["end"]:
-                found[i].append((float(w.start) + move, float(w.end) + move, w.word.strip()))
+            place(float(w.start), float(w.end), w.word.strip())
         if on:
             on(min(1, s.end * RATE / len(sound)))
     return [tidy(f) for f in found], lang or info.language
@@ -144,9 +245,15 @@ def main(d):
     """Subtítulos de un tramo."""
     a, b = float(d["start"]), float(d["start"]) + float(d["length"])
     # Medio segundo de margen: la primera palabra se entiende mejor con su contexto.
-    found, lang = words(load(d.get("model", "small")), d["audio"], max(0, a - 0.5), b + 0.5, d.get("lang"))
+    found, lang = words(load(d.get("model", "small"), d.get("voice")), d["audio"], max(0, a - 0.5), b + 0.5, d.get("lang"))
     say(progress=100, pages=pages(found, a, b), lang=lang)
 
 
+def test(d):
+    """Comprueba la conexión con un segundo de tono suave."""
+    load("", d["voice"]).hear(0.05 * np.sin(np.arange(RATE) * 0.15).astype(np.float32))
+    say(ok=True)
+
+
 if __name__ == "__main__":
-    start(main)
+    start(test if sys.argv[1:] == ["test"] else main)

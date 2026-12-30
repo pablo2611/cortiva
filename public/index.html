@@ -11,7 +11,7 @@
 <body>
 <header class="topbar"><div class="nav-wrap">
   <a href="/" class="brand" id="brand"><img src="/cortiva-mark.svg" alt="" width="38" height="38"><span>cortiva<i>.</i></span></a>
-  <button class="nav-cta" id="navStart" type="button">Nuevo video</button>
+  <div class="nav-actions"><button class="nav-cta" type="button" data-links>Conexiones</button><button class="nav-cta" id="navStart" type="button">Nuevo video</button></div>
 </div></header>
 <main>
   <div id="home">
@@ -21,7 +21,7 @@
       <p>Encuentra clips de principio a fin, ajusta el encuadre y mira el resultado antes de guardarlo.</p>
     </div></section>
     <section class="workspace" id="create"><div class="workspace-shell">
-      <div class="workspace-head"><span class="kicker">Cortiva · Paso 1</span><h2>Paso 1. Sube un video</h2><p>Selecciona un MP4, MOV o WebM de hasta 2 horas y 1 GB. El video no sale de tu equipo.</p></div>
+      <div class="workspace-head"><span class="kicker">Cortiva · Paso 1</span><h2>Paso 1. Sube un video</h2><p>Selecciona un MP4, MOV o WebM de hasta 2 horas y 1 GB. El video no se sube a ningún servicio.</p></div>
       <ol class="flow-steps"><li class="active" aria-current="step">1. Sube un video</li><li>2. Explora los clips</li><li>3. Revisa y exporta</li></ol>
       <div class="drop-area" id="dropArea" role="button" tabindex="0" aria-describedby="dropHint">
         <input type="file" id="fileInput" hidden accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.m4v">
@@ -50,6 +50,7 @@
 </main>
 <aside id="operation" class="operation hidden" role="status"><div class="op-head"><span id="opStage"></span><div><button id="opMinimize" type="button" aria-label="Minimizar progreso">−</button><button id="opClose" type="button" class="hidden" aria-label="Cerrar panel">×</button></div></div>
   <div class="op-main"><div><h3 id="opName"></h3><p id="opHint"></p></div><strong id="opPercent">0%</strong></div><div class="op-track"><i id="opFill"></i></div><div class="op-foot"><span id="opRemaining"></span><button type="button" id="opCancel" class="link-btn">Cancelar</button></div></aside>
+<dialog id="connections" class="links" aria-labelledby="linksTitle"><div class="links-head"><div><h3 id="linksTitle">Conexiones</h3><p>Conecta lo tuyo. Todo es opcional, y tus claves se guardan solo en este equipo.</p></div><button type="button" id="linksClose" aria-label="Cerrar">×</button></div><div id="linksBody" class="links-body"></div></dialog>
 <div id="toast" class="toast hidden" role="status"></div>
 <script type="module" src="/js/app.js"></script>
 </body>

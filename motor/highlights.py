@@ -187,15 +187,15 @@ def talk(engine, audio, cands, duration, level, looks):
             if c["band"] not in chosen or value > chosen[c["band"]][0]:
                 # Si la entrada es floja, el título sale de la mejor frase cercana.
                 name = max(said[i:i + 4], key=lambda x: speech.hook(x["text"]) + 0.2 * (x is s))
-                chosen[c["band"]] = value, s, c, opening, name["text"]
+                chosen[c["band"]] = value, s, c, opening, name["text"], said[i:]
     picks = [(band, chosen[band]) for band in sorted(chosen)]
     if not picks:
         return {}, lang
-    goals = [min(duration, s["s"] + c["duration"]) for _, (_, s, c, _, _) in picks]
+    goals = [min(duration, s["s"] + c["duration"]) for _, (_, s, c, *_) in picks]
     tails, _ = speech.many(engine, audio, [(max(0, g - 16), min(duration, g + 8)) for g in goals], lang,
                            on=lambda p: say(progress=68 + int(30 * p), stage="Buscando buenos finales"))
     out = {}
-    for (band, (value, s, c, opening, name)), goal, found in zip(picks, goals, tails):
+    for (band, (value, s, c, opening, name, rest)), goal, found in zip(picks, goals, tails):
         a = max(0, s["s"] - 0.15)
         ends = [x for x in speech.sentences(found)[:-1] if x["e"] - a >= min(15, c["duration"])]
         best = min(ends, key=lambda x: abs(x["e"] - goal) - 4 * min(1, x["gap"]) + 8 * ("?" in x["text"][-2:]), default=None)
@@ -203,7 +203,9 @@ def talk(engine, audio, cands, duration, level, looks):
         why = ["Abre con una pregunta" if "?" in s["text"] else "Frase de apertura fuerte" if opening >= 0.6 else "Empieza en frase completa"]
         why += ["Cierra en frase completa"] if best else []
         why += rate(level, looks, a, b)[1][:1]
-        out[band] = {"start": round(a, 2), "end": round(b, 2), "title": speech.title(name), "score": round(max(1, min(99, 38 + value * 62))),
+        after = rest[-1]["e"]
+        heard_all = [x["text"] for x in rest if x["s"] < b] + [x["text"] for x in speech.sentences(found) if after <= x["s"] < b]
+        out[band] = {"text": " ".join(heard_all)[:1500], "start": round(a, 2), "end": round(b, 2), "title": speech.title(name), "score": round(max(1, min(99, 38 + value * 62))),
                      "reason": " · ".join(why), "method": "dialogue"}
     return out, lang
 
@@ -224,8 +226,16 @@ def main(d):
                                                      "wave": [round(float(v), 2) for v in wave]})
     windows = planned_windows(duration, count, target)
     cands, clips, lang = candidates(duration, level, looks, windows), {}, None
-    if d.get("dialogue") and importlib.util.find_spec("faster_whisper") and float(level.max()) > 0:
-        clips, lang = talk(speech.load("base"), audio, cands, duration, level, looks)
+    note, local = None, d.get("dialogue") and importlib.util.find_spec("faster_whisper")
+    if float(level.max()) > 0:
+        if d.get("voice"):
+            try:
+                clips, lang = talk(speech.load("", d["voice"]), audio, cands, duration, level, looks)
+                local = False
+            except RuntimeError as e:  # el servicio falló: se sigue con lo que haya en el equipo
+                note = str(e).replace("Servicio de voz: ", "")
+        if local:
+            clips, lang = talk(speech.load("base"), audio, cands, duration, level, looks)
     out = []
     for band, (lo, hi, _) in enumerate(windows):
         clip = clips.get(band)
@@ -240,7 +250,7 @@ def main(d):
         clip["duration"] = round(clip["end"] - clip["start"], 2)
         if clip["duration"] >= min(8, duration):
             out.append({**clip, "band": band})
-    say(progress=100, clips=out, candidates=cands, lang=lang, audio=info["audio"])
+    say(progress=100, clips=out, candidates=cands, lang=lang, audio=info["audio"], note=note)
 
 
 if __name__ == "__main__":
